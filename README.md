@@ -31,8 +31,11 @@ delta_ammo_tracker/
 │   └── app.js          # 主逻辑 + 所有数据内嵌
 ├── data/
 │   ├── bullets.json    # 子弹基础信息（存档参考）
+│   ├── mapping.json    # API 子弹名称 → 网站 caliber 映射表
 │   ├── 2026-07-08.json # 每日价格快照（存档参考）
 │   └── 2026-07-09.json # 每日价格快照（存档参考）
+├── sync_prices.py      # 自动同步脚本（从 API 拉取价格更新 app.js）
+├── schedule_tasks.ps1  # Windows 定时任务配置脚本
 └── README.md
 ```
 
@@ -86,6 +89,72 @@ const PRICE_DATA = {
 ## 技术栈
 
 纯 HTML + CSS + Vanilla JavaScript，无任何依赖，无需构建工具。所有数据内嵌于 JS 文件中，file:// 协议可直接运行。
+
+## 自动化同步机制
+
+### 数据来源
+
+价格数据来自 [caiweilv/DeltaForcePrice](https://github.com/caiweilv/DeltaForcePrice) 仓库的 `price.json`，由社区贡献者每日更新。
+
+### 同步脚本 (`sync_prices.py`)
+
+**功能**：
+- 从 GitHub API 获取实时子弹价格
+- 通过 `data/mapping.json` 将 API 子弹名称映射到网站 caliber
+- 更新 `js/app.js` 中 `PRICE_DATA` 的对应日期和时间点
+- 自动提交并推送到 GitHub（需设置 `GITHUB_TOKEN` 环境变量）
+
+**用法**：
+```bash
+# 自动判断当前时间点
+python sync_prices.py
+
+# 手动指定时间点索引 (0-6)
+python sync_prices.py --slot 3
+
+# 预览模式（不写入文件）
+python sync_prices.py --dry-run
+```
+
+### 解析原理
+
+- API 返回的子弹数据中 `secondClassCN` 字段标识口径（如 `9x19mm`、`5.56x45mm` 等）
+- `data/mapping.json` 将 API 子弹名称映射到网站 `BULLETS_DATA` 中的 caliber
+- 部分子弹存在多对一映射（如 API 的 `9x19mm AP6.3` 和 `9x19mm PBP` 均映射到网站 `9x19mm AP6.3 (PBP)`），取价格最大值
+- S10 赛季新增子弹（如 `6.8x51mm PLY-I`、`9x39mm PAB-7` 等）在 API 中暂无数据，保持 `null`
+
+### 价格更新时间点
+
+每日 7 个固定时间点（北京时间）：
+
+| 索引 | 时间 | 说明 |
+|------|------|------|
+| 0 | 01:00 | 凌晨 |
+| 1 | 08:20 | 早晨 |
+| 2 | 12:30 | 中午 |
+| 3 | 15:30 | 下午 |
+| 4 | 19:30 | 傍晚 |
+| 5 | 20:30 | 晚间 |
+| 6 | 21:00 | 夜间 |
+
+### Windows 定时任务
+
+使用 `schedule_tasks.ps1` 配置 Windows 计划任务，实现每日 7 个时间点自动运行同步脚本：
+
+```powershell
+# 以管理员身份运行
+.\schedule_tasks.ps1              # 创建/更新所有任务
+.\schedule_tasks.ps1 -Remove      # 移除所有任务
+.\schedule_tasks.ps1 -List        # 查看任务状态
+```
+
+**前置条件**：
+1. 设置 `GITHUB_TOKEN` 环境变量（用于推送更新到 GitHub）
+2. 确保 `python` 命令可用（脚本使用系统 Python）
+
+### 映射表
+
+`data/mapping.json` 维护 API 子弹名称到网站 caliber 的对应关系。当 API 新增子弹或网站新增 caliber 时，需同步更新此映射表。
 
 ## 浏览器兼容
 
